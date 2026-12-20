@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#16131f">
+<title>سوق الظل</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#16131f;--card:#201c2e;--line:#322c46;--tx:#ece8f6;--mut:#9a92b3;--ac:#a78bfa;--up:#4ade80;--dn:#f87171;--gold:#fbbf24}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--tx);font:500 16px/1.5 Tajawal,system-ui,sans-serif;padding:0 12px calc(24px + env(safe-area-inset-bottom));max-width:640px;margin:auto}
+header{position:sticky;top:0;z-index:5;background:var(--bg);padding:calc(10px + env(safe-area-inset-top)) 0 10px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line)}
+h1{font-size:20px;font-weight:800}
+h2{font-size:16px;font-weight:800;margin:20px 0 8px}
+#timer{font-variant-numeric:tabular-nums;font-weight:800;color:var(--ac)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.mut{color:var(--mut);font-size:14px}
+.big{font-size:26px;font-weight:800}
+.up{color:var(--up)}.dn{color:var(--dn)}
+canvas{width:100%;height:48px;display:block;margin:6px 0}
+button,input{font:inherit;border-radius:8px;border:1px solid var(--line);background:#2a2540;color:var(--tx);padding:8px 12px}
+button{cursor:pointer;font-weight:800}
+button:disabled{opacity:.5}
+.buy{background:#14532d;border-color:#166534}.sell{background:#7f1d1d;border-color:#991b1b}
+.pri{background:var(--ac);color:#1b1230;border:0;width:100%;padding:11px}
+input[type=number]{width:70px;text-align:center}
+.trade{display:flex;gap:8px;align-items:center;margin-top:6px}
+.trade button{flex:1}
+#bm{border-color:var(--gold);color:var(--gold);display:none}
+#toast{position:fixed;bottom:calc(16px + env(safe-area-inset-bottom));left:12px;right:12px;max-width:616px;margin:auto;padding:12px;border-radius:10px;background:#2f2750;border:1px solid var(--ac);text-align:center;display:none;z-index:20}
+#toast.bad{border-color:var(--dn)}
+#login{position:fixed;inset:0;background:var(--bg);z-index:30;display:none;padding:20px;align-content:center;max-width:420px;margin:auto}
+#login input{width:100%;margin-bottom:10px;padding:12px}
+li{list-style:none;padding:6px 0;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:8px;font-size:15px}
+li:last-child{border:0}
+a.adm{color:var(--mut);font-size:12px;display:block;text-align:center;margin-top:20px;cursor:pointer}
+</style>
+</head>
+<body>
+<div id="login">
+  <h1 style="margin-bottom:6px">سوق الظل</h1>
+  <p class="mut" style="margin-bottom:14px">اختر اسماً مستعاراً وكلمة مرور. إن كان الاسم جديداً يُنشأ حسابك برصيد 100 نقطة، وإن كان موجوداً تدخل به.</p>
+  <input id="lname" placeholder="الاسم المستعار" maxlength="16" autocomplete="username">
+  <input id="lpw" type="password" placeholder="كلمة المرور" autocomplete="current-password">
+  <button class="pri" id="lbtn">ادخل السوق</button>
+</div>
+
+<header><h1>سوق الظل</h1><div>الدورة القادمة: <span id="timer">--:--</span></div></header>
+
+<div class="card" id="bm"></div>
+
+<div class="card">
+  <div class="row"><span class="mut">صافي الثروة</span><span class="big" id="net">—</span></div>
+  <div class="row mut"><span>الرصيد النقدي: <b id="cash">—</b></span><span id="who"></span></div>
+</div>
+
+<h2>الأخبار والإشاعات</h2>
+<div class="card">
+  <div id="rumor" style="margin-bottom:8px">—</div>
+  <div class="mut" id="news" style="margin-bottom:10px"></div>
+  <button class="pri" id="secret">🎬 شاهد إعلاناً لكشف إشاعة سرية</button>
+  <div id="secretOut" style="margin-top:8px"></div>
+</div>
+
+<h2>السلع</h2>
+<div id="items"></div>
+
+<h2>أغنى 10 لاعبين</h2>
+<div class="card"><ol id="lb" style="padding:0"></ol></div>
+
+<h2>آخر صفقاتك</h2>
+<div class="card"><ul id="tr" style="padding:0"></ul></div>
+
+<a class="adm" id="adm">مشرف: تحديث فوري للأسعار</a>
+<div id="toast"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const h = (t, c, ...k) => { const e = document.createElement(t); if (c) e.className = c; k.flat().forEach(x => e.append(x)); return e; };
+const fmt = n => Number(n).toLocaleString('en', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+let token = localStorage.getItem('sm_token'), offset = 0, M = null, ME = null, built = false, lastPoll = 0;
+
+function toast(msg, bad) {
+  const t = $('#toast'); t.textContent = msg; t.className = bad ? 'bad' : ''; t.style.display = 'block';
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.style.display = 'none', 3200);
+}
+async function api(path, body, extra) {
+  const r = await fetch(path, {
+    method: body ? 'POST' : 'GET',
+    headers: Object.assign({'Content-Type': 'application/json'}, token ? {Authorization: 'Bearer ' + token} : {}, extra || {}),
+    body: body ? JSON.stringify(body) : undefined
+  });
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401) { token = null; localStorage.removeItem('sm_token'); showLogin(); }
+  if (!r.ok) throw new Error(j.error || 'حدث خطأ، حاول مجدداً');
+  return j;
+}
+function showLogin() { $('#login').style.display = 'grid'; }
+
+$('#lbtn').onclick = async () => {
+  try {
+    const j = await api('/api/auth', {name: $('#lname').value, password: $('#lpw').value});
+    token = j.token; localStorage.setItem('sm_token', token);
+    $('#login').style.display = 'none'; refresh();
+  } catch (e) { toast(e.message, true); }
+};
+
+function spark(cv, data, up) {
+  const w = cv.width = 300, hh = cv.height = 60, x = cv.getContext('2d');
+  const mn = Math.min(...data), mx = Math.max(...data), r = (mx - mn) || 1;
+  x.clearRect(0, 0, w, hh); x.lineWidth = 3; x.lineJoin = 'round';
+  x.strokeStyle = up ? '#4ade80' : '#f87171'; x.beginPath();
+  data.forEach((v, i) => { const px = i / Math.max(1, data.length - 1) * (w - 6) + 3, py = hh - 6 - (v - mn) / r * (hh - 12); i ? x.lineTo(px, py) : x.moveTo(px, py); });
+  x.stroke();
+}
+
+function build() {
+  const box = $('#items'); box.textContent = '';
+  M.items.forEach(it => {
+    const price = h('b', 'big'), chg = h('span'), own = h('span', 'mut'), cv = h('canvas'),
+      qty = h('input'), buy = h('button', 'buy', 'شراء'), sell = h('button', 'sell', 'بيع');
+    qty.type = 'number'; qty.min = 1; qty.max = 1000; qty.value = 1; qty.inputMode = 'numeric';
+    const go = async side => {
+      buy.disabled = sell.disabled = true;
+      try { await api('/api/trade', {item: it.key, side, qty: parseInt(qty.value) || 0}); toast(side === 'buy' ? 'تم الشراء' : 'تم البيع'); await refresh(); }
+      catch (e) { toast(e.message, true); }
+      setTimeout(() => buy.disabled = sell.disabled = false, 1000);
+    };
+    buy.onclick = () => go('buy'); sell.onclick = () => go('sell');
+    const c = h('div', 'card', h('div', 'row', h('span', '', it.emoji + ' ' + it.name), chg), h('div', 'row', price, own), cv, h('div', 'trade', qty, buy, sell));
+    c.dataset.k = it.key; c._u = {price, chg, own, cv}; box.append(c);
+  });
+  built = true;
+}
+
+function render() {
+  if (!M) return;
+  if (!built) build();
+  const bm = M.bm && M.bm.until > Date.now() / 1000 + offset ? M.bm : null;
+  document.querySelectorAll('#items .card').forEach(c => {
+    const it = M.items.find(i => i.key === c.dataset.k), u = c._u, up = it.change >= 0;
+    const sellP = bm && bm.item === it.key ? it.price * 2 : it.price;
+    u.price.textContent = fmt(sellP);
+    u.price.style.color = bm && bm.item === it.key ? 'var(--gold)' : '';
+    u.chg.textContent = (up ? '▲ +' : '▼ ') + it.change.toFixed(2) + '%'; u.chg.className = up ? 'up' : 'dn';
+    u.own.textContent = 'تملك: ' + (ME ? (ME.holdings[it.key] || 0) : 0);
+    spark(u.cv, it.history, up);
+  });
+  $('#rumor').textContent = '📰 ' + (M.rumor || 'لا توجد إشاعات حالياً');
+  const nw = (M.news || '').split(' | ');
+  $('#news').textContent = nw[0] ? nw[0] + ' — ' + (nw[1] || '') : (nw[1] || '');
+  const b = $('#bm');
+  if (bm) {
+    const it = M.items.find(i => i.key === bm.item);
+    b.style.display = 'block';
+    b.textContent = '🕶️ السوق السوداء: ' + it.emoji + ' ' + it.name + ' — بيع بضعف السعر (حتى ' + M.bm_cap + ' وحدات) — ينتهي خلال ' + clock(bm.until - (Date.now() / 1000 + offset));
+  } else b.style.display = 'none';
+  if (ME) {
+    $('#cash').textContent = fmt(ME.cash); $('#net').textContent = fmt(ME.net); $('#who').textContent = ME.name;
+    const tr = $('#tr'); tr.textContent = '';
+    if (!ME.trades.length) tr.append(h('li', 'mut', 'لا صفقات بعد. اشترِ أول سلعة لتبدأ.'));
+    ME.trades.forEach(t => {
+      const it = M.items.find(i => i.key === t.item);
+      tr.append(h('li', '', h('span', t.side === 'buy' ? 'up' : 'dn', (t.side === 'buy' ? 'شراء ' : 'بيع ') + t.qty + ' × ' + it.emoji), h('span', 'mut', fmt(t.price) + ' (عمولة ' + fmt(t.fee) + ')')));
+    });
+  }
+}
+function clock(s) { s = Math.max(0, Math.floor(s)); return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); }
+
+async function refresh() {
+  lastPoll = Date.now();
+  try {
+    M = await api('/api/market'); offset = M.now - Date.now() / 1000;
+    if (token) { try { ME = await api('/api/me'); } catch (e) { } }
+    const lb = await api('/api/leaderboard'), ol = $('#lb'); ol.textContent = '';
+    lb.top.forEach((p, i) => ol.append(h('li', '', h('span', '', (i + 1) + '. ' + p.name), h('b', '', fmt(p.net)))));
+    render();
+  } catch (e) { toast(e.message, true); }
+}
+
+setInterval(() => {
+  if (!M) return;
+  const left = M.next_tick - (Date.now() / 1000 + offset);
+  $('#timer').textContent = clock(left);
+  if (left <= 0 && Date.now() - lastPoll > 3000) refresh();
+  if (M.bm) render();
+}, 1000);
+setInterval(refresh, 15000);
+
+/* محاكاة مشاهدة إعلان: استبدل watchAd() لاحقاً بربط شبكة إعلانات حقيقية */
+function watchAd() { return new Promise(res => { let n = 5; const b = $('#secret'); b.disabled = true; const t = setInterval(() => { b.textContent = 'الإعلان ينتهي خلال ' + n-- + ' ث'; if (n < 0) { clearInterval(t); b.textContent = '🎬 شاهد إعلاناً لكشف إشاعة سرية'; b.disabled = false; res(); } }, 1000); }); }
+$('#secret').onclick = async () => {
+  if (!token) return showLogin();
+  await watchAd();
+  try {
+    const r = await api('/api/secret', {});
+    $('#secretOut').textContent = r.true
+      ? '🔓 الإشاعة صحيحة: ' + r.emoji + ' ' + r.name + (r.dir > 0 ? ' سيرتفع' : ' سينخفض') + ' بنحو ' + r.pct + '% في الدورة القادمة.'
+      : '🔓 الإشاعة كاذبة. لن تؤثر على الأسعار في الدورة القادمة.';
+  } catch (e) { toast(e.message, true); }
+};
+$('#adm').onclick = async () => {
+  const k = prompt('مفتاح المشرف'); if (!k) return;
+  try { await api('/api/admin/tick', {}, {'X-Admin-Key': k}); toast('تم تحديث الأسعار'); refresh(); } catch (e) { toast(e.message, true); }
+};
+
+if (!token) showLogin();
+refresh();
+</script>
+</body>
+</html>
